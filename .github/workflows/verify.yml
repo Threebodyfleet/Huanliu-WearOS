@@ -1,0 +1,68 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python scripts/fetch.py --windows-test
+      - name: Test the core, Java receiver and Windows sender
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath vendor/mihomo-windows-amd64-compatible-v1.19.35.zip -DestinationPath build/host
+          python tests/run.py build/host/mihomo-windows-amd64-compatible.exe
+      - name: Check ARMv7 package and Windows helper with a disposable key
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0"
+          if ($LASTEXITCODE -ne 0) {throw "Android SDK setup failed"}
+          python build.py
+          if ($LASTEXITCODE -ne 0) {throw "APK build failed"}
+          python desktop/compile.py
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare Wear OS SDK
+        run: |
+          python3 scripts/fetch.py --emulator
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" emulator "system-images;android-36;android-wear-signed;x86_64"
+          python3 build.py --emulator
+      - name: Test on a disposable 438 × 438 Wear OS emulator
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          if [ ! -w /dev/kvm ]; then
+            sudo setfacl -m "u:$USER:rw" /dev/kvm
+          fi
+          echo no | avdmanager create avd --name WearTest --package "system-images;android-36;android-wear-signed;x86_64"
+          printf '\nhw.lcd.width=438\nhw.lcd.height=438\nhw.lcd.density=340\nhw.lcd.circular=true\nhw.ramSize=2048\n' >> "$HOME/.android/avd/WearTest.avd/config.ini"
+          adb start-server
+          emulator -avd WearTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -skin 438x438 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          timeout 360 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 4; done'
+          python3 -u tests/watch.py
