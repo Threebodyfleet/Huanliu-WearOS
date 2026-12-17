@@ -75,7 +75,14 @@ jobs:
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             sleep 4
           done
-          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
-          adb -s emulator-5554 shell wm size
+          export ANDROID_SERIAL=emulator-5554
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          # Provision only this fresh CI emulator before launching the app.
+          adb shell settings put global device_provisioned 1
+          adb shell settings put secure user_setup_complete 1
+          adb shell pm disable-user --user 0 com.google.android.wearable.setupwizard
+          adb shell settings put system screen_off_timeout 2147483647
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm size
           sleep 10
           python3 -u tests/watch.py

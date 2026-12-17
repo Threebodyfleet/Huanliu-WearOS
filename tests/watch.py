@@ -46,8 +46,9 @@ def tree():
     return ET.fromstring(xml[xml.index("<?xml"):xml.index("</hierarchy>")+12])
 
 
-def find(pattern,scroll=False,wait=15):
+def find(pattern,scroll=False,wait=30):
     until=time.monotonic()+wait
+    packages=set()
     while time.monotonic()<until:
         try:
             nodes=tree()
@@ -55,13 +56,14 @@ def find(pattern,scroll=False,wait=15):
             time.sleep(.35)
             continue
         for node in nodes.iter("node"):
+            packages.add(node.get("package",""))
             if any(re.search(pattern,node.get(k,"")) for k in ("text","content-desc")):
                 return node
         if scroll:
             width=int(re.findall(r"\d+",shell("wm","size"))[-1])
             shell("input","swipe",width//2,int(width*.77),width//2,int(width*.42),450)
         time.sleep(.35)
-    raise AssertionError("Could not find UI element matching "+pattern)
+    raise AssertionError(f"Could not find UI element matching {pattern}. Visible packages {sorted(packages)}")
 
 
 def tap(pattern,scroll=False):
@@ -142,7 +144,15 @@ def tunnel():
 def install(apk):
     assert "Success" in adb("install","--no-incremental","-r",str(apk),timeout=140)
     shell("pm","grant",PKG,"android.permission.POST_NOTIFICATIONS")
-    shell("am","start","-W","-n",PKG+"/.Home")
+    shell("input","keyevent","KEYCODE_WAKEUP")
+    for attempt in range(3):
+        shell("am","start","-W","-n",PKG+"/.Home")
+        try:
+            find("导入配置|启动代理",wait=15)
+            return
+        except AssertionError:
+            if attempt==2:raise
+            time.sleep(2)
 
 
 def run(legacy=None):
