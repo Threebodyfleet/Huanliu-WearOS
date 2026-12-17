@@ -75,8 +75,12 @@ namespace Huanliu {
         public void Verify(){
             if(!Device("shell pm list features").Contains("feature:android.hardware.type.watch"))
                 throw new Exception("目标设备没有声明手表功能，已停止");
-            if(!Device("shell getprop ro.product.cpu.abilist").Contains("armeabi-v7a"))
-                throw new Exception("手表未声明 ARMv7 应用支持，已停止安装");
+            int sdk;
+            if(!int.TryParse(Device("shell getprop ro.build.version.sdk"),out sdk)||sdk<33)
+                throw new Exception("需要 Android 13 或以上版本的 Wear OS 手表");
+            var abis=Device("shell getprop ro.product.cpu.abilist").Split(',');
+            if(Array.IndexOf(abis,"armeabi-v7a")<0 && Array.IndexOf(abis,"arm64-v8a")<0)
+                throw new Exception("手表不支持 ARMv7 或 ARM64，已停止安装");
         }
         public string Install(string file){
             Verify();
@@ -127,7 +131,7 @@ namespace Huanliu {
                     stream.Write(Encoding.ASCII.GetBytes("HL11"),0,4);stream.Write(first,0,16);
                     var reader=new BinaryReader(stream);
                     byte[] second=reader.ReadBytes(16),response=reader.ReadBytes(32);
-                    if(second.Length!=16||response.Length!=32)throw new Exception("请打开 1.1 版环流的电脑传入页");
+                    if(second.Length!=16||response.Length!=32)throw new Exception("请打开环流的电脑传入页");
                     byte[] expected=Proof(pin,1,first,second,new byte[0]);
                     int diff=0;
                     for(int i=0;i<32;i++)diff|=expected[i]^response[i];

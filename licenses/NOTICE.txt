@@ -1,10 +1,11 @@
-Huanliu / 环流 1.1.0
+Huanliu / 环流 1.2.0
 Independent Wear OS client and Windows setup tool. No affiliation with FlClash.
 Client sources and build scripts distributed under GNU GPL v3. No subscription, hosted service, account or example credentials are provided.
 
 Mihomo v1.19.35, copyright the Mihomo / Clash contributors, GNU GPL v3
 https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35
 Unmodified official mihomo-android-armv7-v1.19.35.gz, decompressed as lib/armeabi-v7a/libmihomo.so
+Unmodified official mihomo-android-arm64-v8-v1.19.35.gz, decompressed as lib/arm64-v8a/libmihomo.so
 Upstream source archive included as vendor/mh-src.zip
 https://github.com/MetaCubeX/mihomo/tree/v1.19.35
 
@@ -21,6 +22,6 @@ Derived content includes contributions of Loyalsoldier/geoip, v2fly/domain-list-
 This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com/
 No affiliation with Samsung, Google or any mentioned upstream project.
 
-Corresponding source is distributed alongside the release as Huanliu-1.1.0-source.zip.
-https://github.com/Threebodyfleet/Huanliu-WearOS/releases/tag/v1.1.0
+Corresponding source is distributed alongside the release as Huanliu-1.2.0-source.zip.
+https://github.com/Threebodyfleet/Huanliu-WearOS/releases/tag/v1.2.0
 Android SDK Platform-Tools are not included. The Windows helper can use a separately installed copy or fetch Google's verified package after user confirmation.

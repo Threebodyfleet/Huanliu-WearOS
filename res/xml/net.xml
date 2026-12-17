@@ -1,7 +1,5 @@
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false"/>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
+    <!-- Subscription hosts are supplied at runtime. Profile.download checks the
+         approved protocol and origin on every hop. All automatic providers use TLS. -->
+    <base-config cleartextTrafficPermitted="true"/>
 </network-security-config>

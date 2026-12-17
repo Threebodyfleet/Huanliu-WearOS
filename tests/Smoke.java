@@ -23,9 +23,16 @@ public class Smoke {
                         while(!"".equals(in.readLine())){}
                         if(!line.startsWith("CONNECT "))throw new IOException("expected CONNECT");
                         hits.incrementAndGet();
-                        s.getOutputStream().write(("HTTP/1.1 200 Connection established\r\n\r\n"+name+"\n").getBytes(StandardCharsets.US_ASCII));
-                        s.getOutputStream().flush();
-                        in.readLine();
+                        OutputStream w=s.getOutputStream();
+                        w.write("HTTP/1.1 200 Connection established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        w.flush();
+                        String request=in.readLine();
+                        if(request!=null&&request.startsWith("HEAD ")){
+                            while(!"".equals(in.readLine())){}
+                            Thread.sleep(45);
+                            w.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        }else w.write((name+"\n").getBytes(StandardCharsets.US_ASCII));
+                        w.flush();
                     }catch(Exception e){if(!server.isClosed())System.out.println("test endpoint: "+e);}
                 }
             });
@@ -35,6 +42,9 @@ public class Smoke {
         public void close()throws IOException{server.close();}
     }
     static void require(boolean ok,String what){if(!ok)throw new AssertionError(what);System.out.println("PASS "+what);}
+    static String quote(String s){
+        return "\""+s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r")+"\"";
+    }
     static String http(int port)throws IOException{
         try(Socket s=new Socket("127.0.0.1",port)){
             s.setSoTimeout(6000);
@@ -84,6 +94,17 @@ public class Smoke {
                 require(a.hits.get()==1&&b.hits.get()==1,"verified by independent upstream counters");
                 String stats=c.call("GET","/connections",null);
                 require(stats.contains("\"uploadTotal\"")&&stats.contains("\"downloadTotal\""),"traffic API fields");
+                String response=c.latency("first","http://example.test/ping");
+                require(response.contains("\"delay\"")&&a.hits.get()==2&&"beta".equals(http(port)),"node delay probe keeps current route");
+                String other="proxies:\n  - {name: '节点 A + B', type: http, server: 127.0.0.1, port: "+a.port()+"}\n";
+                Profile alternate=Profile.parse(other.getBytes(StandardCharsets.UTF_8),false);
+                c.reload(alternate,0,false,dns,Smoke::quote);
+                require("alpha".equals(http(port)),"live profile switch on original mixed port");
+                require(c.latency("节点 A + B","http://example.test/ping").contains("\"delay\""),"UTF-8 and escaped delay path");
+                try{c.call("PUT","/configs?force=false","{\"payload\":\"[\"}");throw new AssertionError("invalid reload");}
+                catch(IOException rejected){require("alpha".equals(http(port)),"invalid reload leaves active route usable");}
+                c.reload(p,1,false,dns,Smoke::quote);
+                require("beta".equals(socks(port)),"return to saved selection without restarting");
             }
             Thread.sleep(650);
             Core.checkPort(port);System.out.println("PASS port released after stop");

@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.net.*;
-import javax.net.ssl.HttpsURLConnection;
 import org.snakeyaml.engine.v2.api.*;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
 import org.snakeyaml.engine.v2.common.FlowStyle;
@@ -39,27 +38,48 @@ public final class Profile {
             return out.toByteArray();
         }
     }
-    static URL secure(String u) throws IOException {
-        URL url;
-        try{url=new URL(u.trim());}catch(Exception e){throw new Problem("需要有效的 HTTPS 地址");}
-        if(!"https".equalsIgnoreCase(url.getProtocol())||url.getHost().isEmpty()||url.getUserInfo()!=null)
-            throw new Problem("只接受 HTTPS 订阅");
+    static URL address(String input) throws Problem {
+        try {
+            String raw=input.trim();
+            if(raw.length()>8192||raw.indexOf('\\')>=0)throw new IllegalArgumentException();
+            URI uri=new URI(raw);
+            String scheme=uri.getScheme();
+            if(!("https".equalsIgnoreCase(scheme)||"http".equalsIgnoreCase(scheme))
+                    ||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getPort()>65535||uri.getPort()==0)
+                throw new IllegalArgumentException();
+            return uri.toURL();
+        }catch(Exception ex){throw new Problem("请填写有效的 HTTP 或 HTTPS 链接，不要在主机名前填写账号密码");}
+    }
+    static URL secure(String u) throws Problem {
+        URL url=address(u);
+        if(!"https".equalsIgnoreCase(url.getProtocol()))throw new Problem("远程节点提供方需使用 HTTPS");
         return url;
     }
-    static byte[] download(String addr) throws IOException {
-        URL url=secure(addr);
+    static URL redirect(URL from,String location) throws IOException {
+        URL next=address(new URL(from,location).toExternalForm());
+        if("http".equalsIgnoreCase(next.getProtocol())){
+            if(!"http".equalsIgnoreCase(from.getProtocol()))throw new Problem("已阻止 HTTPS 降级到 HTTP");
+            if(!from.getHost().equalsIgnoreCase(next.getHost())||
+                    (from.getPort()<0?80:from.getPort())!=(next.getPort()<0?80:next.getPort()))
+                throw new Problem("HTTP 不能跳转到其他主机或端口");
+        }
+        return next;
+    }
+    static byte[] download(String addr,boolean confirmedHttp) throws IOException {
+        URL url=confirmedHttp?address(addr):secure(addr);
         for(int i=0;i<=3;i++){
-            HttpsURLConnection c=(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
+            HttpURLConnection c=(HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
             try {
                 c.setConnectTimeout(9500);c.setReadTimeout(12000);
                 c.setRequestProperty("User-Agent","Clash.Meta/1.19.35");
                 c.setRequestProperty("Accept","application/yaml,text/yaml,text/plain,*/*");
                 c.setUseCaches(false);c.setInstanceFollowRedirects(false);
                 int code=c.getResponseCode();
-                if(code>=300&&code<400&&c.getHeaderField("Location")!=null){
-                    url=secure(new URL(url,c.getHeaderField("Location")).toString());continue;
+                if((code==301||code==302||code==303||code==307||code==308)&&c.getHeaderField("Location")!=null){
+                    url=redirect(url,c.getHeaderField("Location"));continue;
                 }
                 if(code!=200)throw new Problem("订阅服务器返回 "+code);
+                if(c.getContentLengthLong()>MAX)throw new Problem("配置超过 2 MB");
                 return read(c.getInputStream());
             }finally{c.disconnect();}
         }
@@ -148,7 +168,7 @@ public final class Profile {
                 Map<String,Object> provider=expand(src);
                 if("inline".equals(provider.get("type")))p.addNodes(provider.get("payload"));
                 if("http".equals(provider.get("type"))&&providers){
-                    byte[] payload=download(str(provider.get("url")));
+                    byte[] payload=download(str(provider.get("url")),false);
                     if((total+=payload.length)>MAX)throw new Problem("节点文件合计超过 2 MB");
                     p.addNodes(load(payload).get("proxies"));
                 }

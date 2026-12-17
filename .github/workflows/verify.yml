@@ -29,7 +29,7 @@ jobs:
         run: |
           Expand-Archive -LiteralPath vendor/mihomo-windows-amd64-compatible-v1.19.35.zip -DestinationPath build/host
           python tests/run.py build/host/mihomo-windows-amd64-compatible.exe
-      - name: Check ARMv7 package and Windows helper with a disposable key
+      - name: Build dual ARM APK and Windows helper with a disposable key
         shell: pwsh
         run: |
           & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0"
@@ -40,6 +40,18 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "36", size: 396, density: 330 }
+          - { image: "36", size: 438, density: 340 }
+          - { image: "37.0", size: 480, density: 340 }
+          - { image: "37.2", size: 498, density: 340 }
+    env:
+      WEAR_IMAGE: ${{ matrix.image }}
+      SIZE: ${{ matrix.size }}
+      DENSITY: ${{ matrix.density }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -51,9 +63,9 @@ jobs:
       - name: Prepare Wear OS SDK
         run: |
           python3 scripts/fetch.py --emulator
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" emulator "system-images;android-36;android-wear-signed;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" emulator "system-images;android-$WEAR_IMAGE;android-wear-signed;x86_64"
           python3 build.py --emulator
-      - name: Test on a disposable 438 × 438 Wear OS emulator
+      - name: Test on a disposable round Wear OS emulator
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           if [ ! -w /dev/kvm ]; then
@@ -61,11 +73,12 @@ jobs:
           fi
           export ANDROID_AVD_HOME="$RUNNER_TEMP/wear-avd"
           mkdir -p "$ANDROID_AVD_HOME/WearTest.avd"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/WearTest.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/WearTest.ini"
-          cp tests/wear.ini "$ANDROID_AVD_HOME/WearTest.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/WearTest.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$WEAR_IMAGE" > "$ANDROID_AVD_HOME/WearTest.ini"
+          sed -e "s/android-36/android-$WEAR_IMAGE/g" -e "s/438/$SIZE/g" -e "s/density = 340/density = $DENSITY/" tests/wear.ini > "$ANDROID_AVD_HOME/WearTest.avd/config.ini"
+          test -f "$ANDROID_HOME/system-images/android-$WEAR_IMAGE/android-wear-signed/x86_64/system.img"
           emulator -list-avds | grep -Fx WearTest
           adb start-server
-          emulator -avd WearTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -skin 438x438 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          emulator -avd WearTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -skin "${SIZE}x${SIZE}" > "$RUNNER_TEMP/emu.log" 2>&1 &
           trap 'adb -s emulator-5554 emu kill || true' EXIT
           for attempt in {1..90}; do
             if ! kill -0 "$!" 2>/dev/null; then
@@ -80,9 +93,12 @@ jobs:
           # Provision only this fresh CI emulator before launching the app.
           adb shell settings put global device_provisioned 1
           adb shell settings put secure user_setup_complete 1
-          adb shell pm disable-user --user 0 com.google.android.wearable.setupwizard
+          if adb shell pm list packages -e | grep -q 'com.google.android.wearable.setupwizard'; then
+            adb shell pm disable-user --user 0 com.google.android.wearable.setupwizard
+          fi
           adb shell settings put system screen_off_timeout 2147483647
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm size
+          adb shell getprop ro.build.version.sdk
           sleep 10
           python3 -u tests/watch.py

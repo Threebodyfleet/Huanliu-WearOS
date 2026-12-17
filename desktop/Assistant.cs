@@ -93,9 +93,11 @@ namespace Huanliu {
         }
         void SendUrl(){
             string s=url.Text.Trim(),code=pin.Text.Trim();Uri u;
-            if(!Uri.TryCreate(s,UriKind.Absolute,out u)||u.Scheme!="https"||!string.IsNullOrEmpty(u.UserInfo)){
-                Tell("仅接受 HTTPS 订阅地址。",true);return;
+            if(!Uri.TryCreate(s,UriKind.Absolute,out u)||(u.Scheme!="https"&&u.Scheme!="http")||
+                string.IsNullOrEmpty(u.Host)||!string.IsNullOrEmpty(u.UserInfo)||s.Contains("\\")){
+                Tell("请输入不含用户名或密码的 HTTP 或 HTTPS 链接。",true);return;
             }
+            if(u.Scheme=="http"&&!Ask("HTTP 会以明文传输订阅链接和节点，网络中的他人可能读取或篡改内容。请仅在可信网络中使用。传入后，还需在手表上确认下载。继续传入吗？"))return;
             url.Clear();pin.Clear();byte[] data=Encoding.UTF8.GetBytes(s);
             Work("正在传入，手表将直接访问订阅服务器…",()=>tool.Send(code,data,true));
         }
@@ -131,7 +133,7 @@ namespace Huanliu {
             TextAt("接收码",25,371,71,30,9,Ink);pin=Entry(103,372,100,true);pin.MaxLength=6;
             Btn("选择并传入 YAML 文件",214,368,342,SendFile,true);
             TextAt("或订阅",25,416,71,30,9,Ink);url=Entry(103,417,298,true);
-            Btn("传入 HTTPS 地址",412,413,144,SendUrl);
+            Btn("传入订阅链接",412,413,144,SendUrl);
             TextAt("03    系统代理  ·  可选",25,467,440,30,12,Ink,true);
             TextAt("仅在已连接个人手表时使用。授权后仍需在手表端手动开启。",26,497,530,25,9,Muted);
             Btn("授权系统代理",26,532,169,()=>{

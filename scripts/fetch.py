@@ -11,10 +11,12 @@ CORE = "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/"
 GEO = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/94df3e253b6e43755379ad348867b099fee58040/"
 YAML = "https://repo.maven.apache.org/maven2/org/snakeyaml/snakeyaml-engine/2.9/snakeyaml-engine-2.9"
 ARM = "mihomo-android-armv7-v1.19.35.gz"
+ARM64 = "mihomo-android-arm64-v8-v1.19.35.gz"
 EMU = "mihomo-android-amd64-v1.19.35.gz"
 WIN = "mihomo-windows-amd64-compatible-v1.19.35.zip"
 FILES = {
     ARM: (CORE+ARM, "d11dd4bca33ef7e4c1d09a990e2c03a3f0105300946c73bb7fc840c35d89e08f"),
+    ARM64: (CORE+ARM64, "e4392f29e9f9858772570c5bac5e5e21d64e8cd7794759c2fdffad17a3201824"),
     "geoip.metadb": (GEO+"geoip.metadb", "de6886013220b48d57faeb6d9fe7ee4509bb819b6f9c194b85802338a060f5a0"),
     "geosite.dat": (GEO+"geosite.dat", "565d7c61d6b9c2510de96df7676641859f8741244ef6288b07282d7d6d37a9ba"),
     "engine.jar": (YAML+".jar", "2f7a957461b6d70c0005e2c35b78a1c97bef6c446704c0ee9393ce98e4958ba8"),
@@ -36,7 +38,7 @@ def fetch(name):
     tmp = path.with_suffix(path.suffix + ".partial")
     for attempt in range(4):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Huanliu-build/1.1"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Huanliu-build/1.2"})
             with urllib.request.urlopen(req, timeout=90) as response, tmp.open("wb") as output:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("HTTPS required")
@@ -63,7 +65,7 @@ if __name__ == "__main__":
     cli.add_argument("--sources",action="store_true")
     flags = cli.parse_args()
     VENDOR.mkdir(exist_ok=True)
-    for name in [ARM, "geoip.metadb", "geosite.dat", "engine.jar"]:
+    for name in [ARM, ARM64, "geoip.metadb", "geosite.dat", "engine.jar"]:
         fetch(name)
     if flags.sources:
         fetch("engine-src.jar")

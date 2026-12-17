@@ -12,12 +12,13 @@ classes = root / 'build' / 'test-classes'
 classes.mkdir(parents=True, exist_ok=True)
 jar = root / 'vendor' / 'engine.jar'
 subprocess.run(['javac', '--release', '11', '-encoding', 'UTF-8', '-cp', jar, '-d', classes,
-    *[src / (f+'.java') for f in ('Library', 'Core', 'Profile', 'Receive')], *here.glob('*.java')],check=True)
+    *[src / (f+'.java') for f in ('Library', 'Core', 'Meter', 'Profile', 'Receive')], *here.glob('*.java')],check=True)
 
 def run(cls,*args):
     subprocess.run(['java', '-cp', os.pathsep.join(map(str,[classes,jar])), 'cn.huanliu.watch.'+cls,*args],check=True,timeout=75)
 
 run('LibraryTest')
+run('ImportTest')
 if len(sys.argv)>1:
     run('Smoke',pathlib.Path(sys.argv[1]).resolve(),root/'build'/'test-home')
 if sys.platform == 'win32':

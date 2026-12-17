@@ -17,6 +17,15 @@ import java.util.function.Consumer;
 
 public final class Home extends Face {
     WatchApp app;
+    Meter meter;
+    int site;
+    final Map<String,Integer> timings=new HashMap<>();
+    Profile measured;
+    Core measuredCore;
+    @Override void screen(String p,String title){
+        cancelMeter();super.screen(p,title);
+    }
+    void cancelMeter(){if(meter!=null){meter.cancel();meter=null;}}
     private static final int OPEN=701,NOTIF=702;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -27,14 +36,16 @@ public final class Home extends Face {
         super.onResume();app.changed=()->{
             if("home".equals(page))home();
             else if("system".equals(page))system();
-            else if(("timer".equals(page)||"stats".equals(page))&&!app.running())root();
+            else if(("timer".equals(page)||"stats".equals(page)||"speed".equals(page)
+                ||"measure".equals(page)||"rate".equals(page))&&!app.running())root();
         };
         if(app.relay!=null)app.relay.checkDeadline();
-        if("home".equals(page))home();
+        if("home".equals(page)||("speed".equals(page)&&!app.running()))root();
     }
     @Override protected void onPause(){app.changed=null;super.onPause();}
     @Override protected void onStop(){
         super.onStop();
+        if(meter!=null){cancelMeter();root();}
         if(receiver!=null){cancelReceive();root();}
     }
     @Override void back(){
@@ -49,9 +60,10 @@ public final class Home extends Face {
         String action=app.loading?"正在读取":app.stopping?"正在停止":app.starting?"正在启动":app.busy?"处理中":
             none?"导入配置":on?"停止代理":"启动代理";
         String label=none?"环 流":app.label(app.slot);
-        TextView brand=text(label,10.5f,SECOND,85,17,true);
-        brand.setSingleLine(true);brand.setLetterSpacing(.06f);
-        brand.setOnClickListener(v->{if(!app.locked())go(this::profiles);});
+        TextView brand=text(none?label:label+"  ⌄",10.5f,none?SECOND:MINT,92,19,true);
+        brand.setSingleLine(true);brand.setLetterSpacing(.04f);
+        brand.setContentDescription(none?"环流":label+"，打开配置库");
+        brand.setOnClickListener(v->{if(!app.reserved())go(this::profiles);});
         hero(on,none,wait,action,this::toggle);
         text(action,16.4f,wait?GOLD:ICE,146,22,true).setOnClickListener(v->toggle());
         String desc=wait?"请稍候":none?"添加 Clash 节点":!on?"未连接":sys?"系统代理已启用":"仅本机  ·  17890";
@@ -60,13 +72,14 @@ public final class Home extends Face {
         if(!app.message.isEmpty()){warn(app.message);}
         if(!none&&!wait){
             String node=app.rules()?"配置分流  ›":app.profile.names.get(app.index())+"  ›";
-            TextView t=text(node,12.2f,MINT,133,33,true);t.setSingleLine(true);t.setPadding(px(9),0,px(9),0);t.setBackground(pill(DARK));
+            TextView t=text(node,12.2f,MINT,133,36,true);t.setSingleLine(true);t.setMinHeight(touch(36));t.setPadding(px(9),0,px(9),0);t.setBackground(pill(DARK));
             t.setOnClickListener(v->openNodes());
         }else if(!wait){
             text("⌄",17,MINT,52,26,false).setOnClickListener(v->view.smoothScrollBy(0,px(130)));
         }
         gap(16);
         if(on){
+            compact("切换配置",()->go(this::profiles),"节点测速",()->go(this::speed));
             button("检测连接",()->go(this::verify));
             button(sys?"系统代理 · 开":"系统代理 · 关",()->go(this::system));
             button(app.stopAt>0?"停止 · "+Library.left(app.stopAt,SystemClock.elapsedRealtime()):"定时停止",()->go(this::timer));
@@ -127,7 +140,7 @@ public final class Home extends Face {
         screen("edit",title);
         EditText box=new EditText(this);
         box.setTextColor(ICE);box.setHintTextColor(SECOND);box.setHint(hint);box.setSingleLine(true);
-        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(13));
+        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,font(13));
         box.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         box.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         box.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);box.setSaveEnabled(false);
@@ -142,6 +155,7 @@ public final class Home extends Face {
     }
     void nodes(String query,boolean starsOnly,int part){
         if(app.profile==null||app.rules()){root();return;}
+        syncMeasurements();
         List<String> names=app.profile.names;
         Set<String> stars=app.stars();
         List<String> display=Library.filter(names,stars,query,starsOnly);
@@ -158,7 +172,8 @@ public final class Home extends Face {
             String name=display.get(i);int idx=names.indexOf(name);
             boolean current=idx==app.index(),star=stars.contains(Integer.toString(idx));
             LinearLayout row=row();
-            TextView t=cell(row,(current?"✓  ":"")+name,112,current?DARK:PANEL,current?MINT:ICE,
+            String hint=timings.containsKey(name)?"\n"+timing(timings.get(name)):"";
+            TextView t=cell(row,(current?"✓  ":"")+name+hint,112,current?DARK:PANEL,current?MINT:ICE,
                 ()->task("切换节点",()->app.choose(Profile.GROUP,name)));
             t.setMaxLines(3);
             TextView s=cell(row,star?"★":"☆",41,PANEL,star?GOLD:SECOND,()->{
@@ -173,6 +188,7 @@ public final class Home extends Face {
             s.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(18));
             gap(5);
         }
+        if(app.running()&&start<last)button("测速本页",()->go(()->speedPage(new ArrayList<>(display.subList(start,last)),0)));
         if(last<display.size())button("下一页",()->replace(()->nodes(query,starsOnly,pageNo+1)));
         done();
     }
@@ -182,9 +198,9 @@ public final class Home extends Face {
     }
     TextView cell(LinearLayout line,String s,int w,int bg,int fg,Runnable run){
         TextView t=new TextView(this);t.setText(s);t.setGravity(Gravity.CENTER);t.setTextColor(fg);
-        t.setMinHeight(px(41));t.setPadding(px(6),px(5),px(6),px(5));t.setMaxLines(2);
+        t.setMinHeight(touch(41));t.setPadding(px(5),px(6),px(5),px(6));t.setMaxLines(2);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);t.setIncludeFontPadding(false);
-        t.setTypeface(Typeface.DEFAULT_BOLD);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(12));
+        t.setTypeface(Typeface.DEFAULT_BOLD);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,font(12));
         t.setBackground(pill(bg));t.setOnClickListener(v->run.run());t.setFocusable(true);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(w),-2);
         if(line.getChildCount()>0)lp.leftMargin=px(4);
@@ -239,7 +255,7 @@ public final class Home extends Face {
             if(Library.first(app.vault.occupied(),true)>=0)button("配置库",()->go(this::profiles));
             addChoices();
         }
-        if(!app.url.isEmpty())button("更新订阅",()->task("更新订阅",app::refresh));
+        if(!app.url.isEmpty())button("更新订阅",()->subscription(app.url,true));
         if(app.profile!=null){
             if(!app.profile.rules.isEmpty())button(app.rules()?"改用手动模式":"按配置分流",()->go(this::mode));
             else note("当前配置使用手动选择。原分流规则需要额外文件或不受支持。");
@@ -251,24 +267,33 @@ public final class Home extends Face {
         if(Library.first(app.vault.occupied(),false)<0){warn("已保存 6 份配置，请先在配置库中删除一份。");return;}
         note("只导入你信任的 Clash 配置");
         primary("电脑传入",()->go(this::receive));
-        button("输入订阅地址",()->go(this::enter));
+        button("输入订阅链接",()->go(this::enter));
         button("选择 YAML 文件",this::open);
         note("导入后自动切换到新配置。仅含远程节点列表时，会访问配置中的 HTTPS 地址。");
     }
     void profiles(){
         screen("profiles","配置库");
-        if(app.locked()){warn("请先停止代理");done();return;}
+        if(app.reserved()){warn("请稍候");done();return;}
         boolean[] used=app.vault.occupied();int count=0;
         for(boolean b:used)if(b)count++;
-        note(count+" / "+Library.LIMIT+" · 点击管理");
+        note(count+" / "+Library.LIMIT+(app.running()?" · 运行中切换":" · 点击管理"));
         for(int i=0;i<used.length;i++)if(used[i]){
             int id=i;boolean selected=app.profile!=null&&id==app.slot;
             chip((selected?"✓  ":"")+app.label(id),selected?DARK:PANEL,selected?MINT:ICE,()->go(()->profile(id)));
         }
-        if(count<Library.LIMIT)primary("添加配置",()->go(this::addProfile));done();
+        if(app.running())note("添加、重命名或删除配置前请先停止。");
+        else if(count<Library.LIMIT)primary("添加配置",()->go(this::addProfile));done();
     }
     void profile(int id){
         screen("profile",app.label(id));
+        if(app.running()){
+            if(id==app.slot)note("当前正在使用");
+            else{
+                note("保留定时和系统代理，现有连接会断开。");
+                primary("切换到此配置",()->task("切换配置",()->app.activate(id)));
+            }
+            done();return;
+        }
         if(app.slot==id&&app.profile!=null){
             note("当前使用 · "+app.profile.names.size()+" 个节点");
             primary("重命名",()->go(()->entry("重命名","最多 16 个字",app.label(id),s->{app.rename(s);back();})));
@@ -296,8 +321,11 @@ public final class Home extends Face {
         r.begin(new Receive.Listener(){
             public void ready(String pin){runOnUiThread(()->{if(receiver==r)code.setText(pin);});}
             public void loaded(byte[] data,boolean address){runOnUiThread(()->{
-                if(receiver==r)task("检查配置",()->{
-                    try{return app.save(data,address?new String(data,StandardCharsets.UTF_8):"");}
+                if(receiver==r&&address){
+                    String url=new String(data,StandardCharsets.UTF_8);
+                    Arrays.fill(data,(byte)0);cancelReceive();subscription(url,false);
+                }else if(receiver==r)task("检查配置",()->{
+                    try{return app.save(data);}
                     finally{Arrays.fill(data,(byte)0);}
                 });
                 else Arrays.fill(data,(byte)0);
@@ -305,12 +333,25 @@ public final class Home extends Face {
             public void ended(String msg){runOnUiThread(()->{if(receiver==r)info("接收结束",msg);});}
         });
     }
+    void subscription(String value,boolean update){
+        final java.net.URL url;
+        try{url=Profile.address(value);}catch(Profile.Problem e){info("链接无效",e.getMessage());return;}
+        String title=update?"更新订阅":"导入订阅";
+        if("https".equalsIgnoreCase(url.getProtocol())){
+            task(title,()->app.subscription(value,update,false));return;
+        }
+        screen("http","明文 HTTP");
+        text(url.getHost(),12,ICE,139,20,true).setMaxLines(3);gap(4);
+        warn("链接和节点可能被读取或篡改。只在可信网络中继续。");
+        primary("本次允许",()->task(title,()->app.subscription(value,update,true)));
+        button("取消",this::root);
+    }
     void enter(){
-        screen("enter","订阅地址");note("仅接受 HTTPS");
+        screen("enter","订阅链接");note("HTTP 或 HTTPS，建议使用 HTTPS");
         EditText field=new EditText(this);
         field.setSingleLine(true);field.setTextColor(ICE);field.setHint("https://");field.setHintTextColor(SECOND);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(13));
+        field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,font(13));
         field.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setSaveEnabled(false);
@@ -319,7 +360,7 @@ public final class Home extends Face {
             String value=field.getText().toString().trim();
             if(value.isEmpty()){say("请输入地址");return;}
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(),0);
-            field.setText("");task("获取配置",()->app.save(null,value));
+            field.setText("");subscription(value,false);
         });done();
     }
     void open(){
@@ -332,7 +373,7 @@ public final class Home extends Face {
         super.onActivityResult(r,result,data);
         if(r==OPEN&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             Uri u=data.getData();
-            if("content".equals(u.getScheme()))task("检查配置",()->app.save(Profile.read(getContentResolver().openInputStream(u)),""));
+            if("content".equals(u.getScheme()))task("检查配置",()->app.save(Profile.read(getContentResolver().openInputStream(u))));
         }
     }
     void timer(){
@@ -376,6 +417,115 @@ public final class Home extends Face {
             down.setText("下载    "+Library.traffic(bytes[1]));
         });
     }
+    void syncMeasurements(){
+        if(measured!=app.profile||measuredCore!=app.live){
+            timings.clear();measured=app.profile;measuredCore=app.live;
+        }
+    }
+    String timing(int ms){return ms>0?ms+" ms":"未连通";}
+    void speed(){
+        syncMeasurements();
+        if(!app.running()||app.profile==null){root();return;}
+        speedPage(Library.filter(app.profile.names,app.stars(),"",false),0);
+    }
+    void speedPage(List<String> choices,int part){
+        syncMeasurements();
+        if(!app.running()||choices.isEmpty()){root();return;}
+        screen("speed","节点测速");
+        int from=part*12,to=Math.min(from+12,choices.size());
+        List<String> batch=new ArrayList<>(choices.subList(from,to));
+        note("延迟 · "+(site==0?"example.com":"www.baidu.com"));
+        primary("测本页 "+batch.size()+" 个节点",()->measure(batch));
+        if(!app.rules()){
+            String selected=app.profile.names.get(app.index());
+            compact("测当前",()->measure(Collections.singletonList(selected)),"测下载",()->go(this::rate));
+        }
+        button("切换测试站",()->{
+            site=1-site;timings.clear();speedPage(choices,part);
+        });
+        if(choices.size()>12)note((from+1)+" – "+to+" / "+choices.size());
+        if(from>0)button("上一页",()->replace(()->speedPage(choices,part-1)));
+        if(to<choices.size())button("下一页",()->replace(()->speedPage(choices,part+1)));
+        note("点击单个节点测延迟。每次只测所选节点。");
+        for(String name:batch){
+            String label=timings.containsKey(name)?name+"\n"+timing(timings.get(name)):name;
+            button(label,()->measure(Collections.singletonList(name)));
+        }
+        done();
+    }
+    void measure(List<String> names){
+        if(app.reserved()||!app.running()){root();return;}
+        screen("measure","正在测速");
+        TextView number=text("0 / "+names.size(),22,MINT,141,34,true);
+        TextView current=text("正在连接",12,SECOND,145,34,false);
+        current.setMaxLines(2);gap(7);
+        button("取消测速",()->{cancelMeter();currentScreen();});
+        Meter request=new Meter(app.live);meter=request;
+        String target=Meter.SITES[site];
+        int[] completed={0};
+        for(String name:names)request.submit(()->{
+            int ms=0;
+            try{ms=new JSONObject(request.core.latency(name,target)).getInt("delay");}catch(Exception ignored){}
+            int result=ms;
+            app.main.post(()->{
+                if(request!=meter||!request.active()||isDestroyed()||isFinishing())return;
+                timings.put(name,result);completed[0]++;
+                number.setText(completed[0]+" / "+names.size());current.setText(name+" · "+timing(result));
+                if(completed[0]==names.size())results(names);
+            });
+        });
+    }
+    void currentScreen(){if(current!=null)current.run();else root();}
+    void results(List<String> names){
+        screen("speed","测速结果");
+        List<String> ranked=new ArrayList<>(names);
+        ranked.sort(Comparator.comparingInt(n->timings.get(n)>0?timings.get(n):Integer.MAX_VALUE));
+        String best=ranked.get(0);int ms=timings.get(best);
+        text(timing(ms),22,ms>0?MINT:GOLD,146,31,true);
+        if(ms>0){
+            text(best,12,ICE,144,22,true).setMaxLines(3);gap(6);
+            if(!app.rules()&&app.index()!=app.profile.names.indexOf(best))
+                primary("使用最快节点",()->task("切换节点",()->app.choose(Profile.GROUP,best)));
+            else note(app.rules()?"按配置分流，保持原策略":"当前节点已是本次最快");
+        }else note("请检查网络或换测试站");
+        compact("重新测",()->measure(names),"测其他",this::currentScreen);
+        note((site==0?"example.com":"www.baidu.com")+" · HTTPS");
+        if(!app.rules()&&ranked.size()>1)note("点击可用节点切换线路");
+        for(String name:ranked){
+            int delay=timings.get(name);
+            if(delay>0&&!app.rules()){
+                TextView t=button(name+"\n"+timing(delay),()->task("切换节点",()->app.choose(Profile.GROUP,name)));
+                t.setMaxLines(4);
+            }else note(name+" · "+timing(delay));
+        }
+        done();
+    }
+    void rate(){
+        if(!app.running()||app.rules()){root();return;}
+        screen("rate","下载测速");
+        text(app.profile.names.get(app.index()),12,MINT,141,24,true).setMaxLines(2);
+        note("从 Cloudflare 下载 1 MiB，可能使用蜂窝流量。");
+        primary("开始下载",()->{
+            if(!app.running()||app.reserved()){root();return;}
+            screen("measure","正在下载");hero(false,false,true,"测量中",()->{});button("取消测速",this::currentScreen);
+            Meter request=new Meter(app.live);meter=request;
+            request.submit(()->{
+                double value=0;
+                try{value=request.download();}catch(IOException|RuntimeException ignored){}
+                double mbps=value;
+                app.main.post(()->{
+                    if(meter!=request||!request.active()||isDestroyed()||isFinishing())return;
+                    screen("rate","下载结果");
+                    if(mbps>0){
+                        text(String.format(Locale.ROOT,"%.2f",mbps),23,MINT,145,33,true);
+                        note("Mbps · 1 MiB");
+                        note("包含连接耗时，仅供参考");
+                    }else warn("下载未完成，请检查节点或稍后重试");
+                    primary("再测一次",this::rate);done();
+                });
+            });
+        });done();
+    }
     void verify(){
         screen("verify","检测连接");
         note("通过本机 HTTP 代理请求 example.com，测量完整 HTTPS 请求耗时。");
@@ -412,11 +562,15 @@ public final class Home extends Face {
         button("本机代理地址",()->go(this::address));done();
     }
     void about(){
-        screen("about","环流 1.1");
+        screen("about","环流 1.2");
+        android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
+        note(android.os.Build.MODEL+" · API "+Build.VERSION.SDK_INT+"\n"+dm.widthPixels+" × "+dm.heightPixels+" · "+(android.os.Process.is64Bit()?"64 位":"32 位"));
         note("转动表圈或上下滑动浏览。点击圆形按钮启动或停止。");
         note("手表可通过独立 Wi-Fi 或已联网的蜂窝网络使用，无需手机保持在线。");
         note("手动模式只使用选中节点。系统代理不覆盖所有应用，也不接管所有 UDP 流量。");
-        note("可保存 6 份配置。点星号可收藏节点，搜索支持中英文名称。");
+        note("可保存 6 份配置。运行中点顶部配置名切换。切换会断开旧连接。");
+        note("节点测速支持批量延迟和当前节点下载。退出测速页即取消。");
+        warn("HTTP 链接以明文传输，请优先用 HTTPS。");
         note("Mihomo 1.19.35 · GPLv3\nSnakeYAML Engine 2.9\nApache 2.0");
         note("订阅地址和配置由本机密钥保护。请勿共享验证码或个人配置。");
         done();

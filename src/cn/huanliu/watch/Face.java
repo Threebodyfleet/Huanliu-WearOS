@@ -16,7 +16,8 @@ import java.util.*;
 abstract class Face extends Activity {
     static final int MINT=0xff73f3d4, ICE=0xffeaf6f6, DARK=0xff0b2927,
             SECOND=0xff9cb2b6, PANEL=0xff172326, GOLD=0xffffbe7a, PALE=0xff54b5ae, RED=0xffff918a;
-    float unit;
+    float unit,fontScale,density;
+    boolean compactScreen;
     LinearLayout stack;
     ScrollView view;
     String page="";
@@ -24,10 +25,17 @@ abstract class Face extends Activity {
     Runnable current;
     Receive receiver;
     int px(float n){return Math.round(n*unit);}
+    int font(float n){return px(n*fontScale);}
+    int touch(float n){return Math.max(px(n),Math.round(41*density));}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
-        unit=Math.min(dm.widthPixels,dm.heightPixels)/200f;
+        density=dm.density;
+        float diameter=Math.min(dm.widthPixels,dm.heightPixels);
+        compactScreen=diameter/density<205;
+        unit=diameter/200f;
+        // Scale labels with the user's font preference, with headroom for the curved edges.
+        fontScale=Math.max(.9f,Math.min(1.32f,getResources().getConfiguration().fontScale));
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
     }
@@ -55,25 +63,36 @@ abstract class Face extends Activity {
         view.setFocusable(true);view.setFocusableInTouchMode(true);
         stack=new LinearLayout(this);stack.setOrientation(LinearLayout.VERTICAL);
         stack.setGravity(Gravity.CENTER_HORIZONTAL);
-        stack.setPadding(0,px(p.equals("home")?8:15),0,px(52));
+        stack.setPadding(0,px(p.equals("home")?8:compactScreen?18:16),0,px(56));
         view.addView(stack,new ScrollView.LayoutParams(-1,-2));
         setContentView(view);view.requestFocus();
         if(title!=null){
-            TextView h=text(title,15,ICE,124,23,true);h.setMaxLines(2);gap(4);
+            TextView h=text(title,15,ICE,117,24,true);h.setMaxLines(2);gap(4);
         }
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
         if(e.getAction()==MotionEvent.ACTION_SCROLL&&view!=null){
             float a=e.getAxisValue(MotionEvent.AXIS_SCROLL);
             if(a==0)a=e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-            if(a!=0){view.scrollBy(0,px(-a*31));return true;}
+            if(a!=0){
+                float change=-a*ViewConfiguration.get(this).getScaledVerticalScrollFactor();
+                float distance=Math.min(px(65),Math.max(px(3),Math.abs(change)));
+                view.scrollBy(0,Math.round(Math.copySign(distance,change)));return true;
+            }
         }
         return super.dispatchGenericMotionEvent(e);
+    }
+    @Override public boolean onKeyDown(int code,KeyEvent event){
+        if(view!=null&&!(getCurrentFocus() instanceof EditText)
+                &&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){
+            view.scrollBy(0,px(code==KeyEvent.KEYCODE_DPAD_UP?-32:32));return true;
+        }
+        return super.onKeyDown(code,event);
     }
     void gap(float n){stack.addView(new Space(this),new LinearLayout.LayoutParams(1,px(n)));}
     TextView text(String s,float size,int color,float width,float minHeight,boolean bold){
         TextView t=new TextView(this);t.setText(s);t.setTextColor(color);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,font(size));
         t.setTypeface(Typeface.create("sans-serif-medium",bold?Typeface.BOLD:Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);t.setIncludeFontPadding(false);
         t.setMinHeight(px(minHeight));t.setLineSpacing(px(1),1f);
@@ -87,8 +106,9 @@ abstract class Face extends Activity {
         return new RippleDrawable(ColorStateList.valueOf(0x4088dacc),g,null);
     }
     TextView chip(String s,int bg,int fg,Runnable action){
-        TextView t=text(s,13,fg,158,40,true);
-        t.setPadding(px(11),px(5),px(11),px(5));t.setMaxLines(2);
+        TextView t=text(s,13,fg,compactScreen?155:158,40,true);
+        t.setMinHeight(touch(40));
+        t.setPadding(px(10),px(6),px(10),px(6));t.setMaxLines(fontScale>1.15f?3:2);
         t.setBackground(pill(bg));t.setOnClickListener(v->action.run());
         t.setFocusable(true);gap(5);return t;
     }

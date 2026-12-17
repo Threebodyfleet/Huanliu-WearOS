@@ -136,16 +136,19 @@ public class WatchApp extends Application {
     void requireIdle()throws Profile.Problem {
         if(live!=null||starting||stopping)throw new Profile.Problem("请先停止代理");
     }
-    String save(byte[] bytes,String addr)throws Exception{return importData(bytes,addr,false);}
-    String refresh()throws Exception{return importData(null,url,true);}
-    private String importData(byte[] bytes,String addr,boolean update)throws Exception{
+    String save(byte[] bytes)throws Exception{return importData(bytes,"",false,false);}
+    String subscription(String address,boolean update,boolean confirmedHttp)throws Exception{
+        if(update&&!url.equals(address))throw new Profile.Problem("配置已变更，请重试");
+        return importData(null,address,update,confirmedHttp);
+    }
+    private String importData(byte[] bytes,String addr,boolean update,boolean confirmedHttp)throws Exception{
         requireIdle();
         int dest=update?slot:Library.first(vault.occupied(),false);
         if(dest<0)throw new Profile.Problem("配置库已满，请先删除一份配置");
         if(update&&(profile==null||url.isEmpty()))throw new Profile.Problem("当前没有可更新的订阅");
         String value=addr.trim();
         if(value.length()>8192)throw new Profile.Problem("订阅地址过长");
-        if(!value.isEmpty())bytes=Profile.download(value);
+        if(!value.isEmpty())bytes=Profile.download(value,confirmedHttp);
         Profile p=Profile.parse(bytes,true);
         try(Core trial=newCore()){trial.launch(p,0,false,dns(),true);}
         int pos=update?Library.translate(profile.names,index(),p.names):0;
@@ -163,8 +166,30 @@ public class WatchApp extends Application {
             +(pos<0?"。原节点已移除，请重新选择":"");
     }
     String activate(int dest)throws Exception{
-        requireIdle();
+        if(starting||stopping||dest<0||dest>=Library.LIMIT)throw new Profile.Problem("请稍后重试");
+        Core current=live;
         Vault.Saved next=vault.load(dest);
+        if(current!=null){
+            List<String> resolvers=dns();
+            boolean byRule=!next.profile.rules.isEmpty()&&prefs.getBoolean(Library.key(dest,"rule"),false);
+            int pick=prefs.getInt(Library.key(dest,"index"),0);
+            if(pick<0||pick>=next.profile.names.size())pick=0;
+            if(byRule)prepareData();
+            if(stopping||!current.alive())throw new Profile.Problem("代理已停止");
+            try{
+                current.reload(next.profile,pick,byRule,resolvers,JSONObject::quote);
+            }catch(Exception ex){
+                if(stopping||!current.alive())throw new Profile.Problem("代理已停止");
+                try{
+                    current.reload(profile,index(),rules(),resolvers,JSONObject::quote);
+                }catch(Exception rollback){
+                    main.post(()->{if(live==current&&relay!=null)relay.end("切换中断，请检查配置");});
+                    throw new Profile.Problem("无法恢复原连接，已请求停止代理");
+                }
+                throw new Profile.Problem("切换未完成，已重新载入原配置");
+            }
+            if(stopping||!current.alive())throw new Profile.Problem("代理已停止");
+        }
         profile=next.profile;url=next.url;slot=dest;message="";
         prefs.edit().putInt("active",dest).apply();
         return "正在使用 "+label(dest);

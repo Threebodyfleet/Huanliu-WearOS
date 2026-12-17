@@ -87,10 +87,13 @@ public final class Core implements Closeable {
         }
     }
     public String call(String method,String path,String body)throws IOException{
+        return call(method,path,body,2300);
+    }
+    private String call(String method,String path,String body,int timeout)throws IOException{
         if(!alive())throw new IOException("offline");
         HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:"+api+path).openConnection(Proxy.NO_PROXY);
         try {
-            c.setConnectTimeout(850);c.setReadTimeout(2300);c.setUseCaches(false);
+            c.setConnectTimeout(1000);c.setReadTimeout(timeout);c.setUseCaches(false);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Authorization","Bearer "+key);
             c.setRequestMethod(method);
@@ -104,6 +107,23 @@ public final class Core implements Closeable {
             if(rc==204)return "";
             return new String(Profile.read(c.getInputStream()),StandardCharsets.UTF_8);
         }finally{c.disconnect();}
+    }
+    private static String encode(String s)throws IOException{
+        return URLEncoder.encode(s,"UTF-8").replace("+","%20");
+    }
+    String latency(String node,String target)throws IOException{
+        return call("GET","/proxies/"+encode(node)+"/delay?timeout=4500&url="+encode(target),null,5800);
+    }
+    // A non-forced update replaces the proxy graph in memory and keeps listeners bound.
+    void reload(Profile data,int index,boolean rules,List<String> dns,
+                java.util.function.Function<String,String> quote)throws IOException{
+        byte[] raw=data.render(index,rules,port,api,key,dns);
+        try {
+            String payload=quote.apply(new String(raw,StandardCharsets.UTF_8));
+            call("PUT","/configs?force=false","{\"payload\":"+payload+"}",12000);
+            if(!alive()||!socksHello(port))throw new IOException("listener");
+            call("DELETE","/connections",null);
+        }finally{Arrays.fill(raw,(byte)0);}
     }
     public void select(String group,String json)throws IOException{
         String path="/proxies/"+URLEncoder.encode(group,"UTF-8").replace("+","%20");

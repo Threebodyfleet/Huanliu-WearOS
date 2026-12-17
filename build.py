@@ -15,6 +15,7 @@ if not android.exists():android=sdk/'android-36'/'android.jar'
 if not android.is_file():sys.exit("Set ANDROID_SDK_ROOT to an SDK with Android 36.")
 exe=".exe" if os.name=='nt' else ""
 checks={'mihomo-android-armv7-v1.19.35.gz':'d11dd4bca33ef7e4c1d09a990e2c03a3f0105300946c73bb7fc840c35d89e08f',
+'mihomo-android-arm64-v8-v1.19.35.gz':'e4392f29e9f9858772570c5bac5e5e21d64e8cd7794759c2fdffad17a3201824',
 'geoip.metadb':'de6886013220b48d57faeb6d9fe7ee4509bb819b6f9c194b85802338a060f5a0',
 'geosite.dat':'565d7c61d6b9c2510de96df7676641859f8741244ef6288b07282d7d6d37a9ba',
 'engine.jar':'2f7a957461b6d70c0005e2c35b78a1c97bef6c446704c0ee9393ce98e4958ba8'}
@@ -37,12 +38,14 @@ if not ks.exists():
     run('keytool','-genkeypair','-noprompt','-storetype','PKCS12','-keyalg','RSA','-keysize','3072',
         '-alias','huanliu','-keystore',ks,'-storepass:env','HUANLIU_LOCAL_PASS',
         '-validity','10000','-dname','CN=Huanliu Local Build',env=env)
-core=vendor/'mihomo-android-armv7-v1.19.35.gz'
-abi='armeabi-v7a'
+cores={'armeabi-v7a':vendor/'mihomo-android-armv7-v1.19.35.gz',
+       'arm64-v8a':vendor/'mihomo-android-arm64-v8-v1.19.35.gz'}
+abi='universal'
 if emu:
     core=vendor/'mihomo-android-amd64-v1.19.35.gz'
     check(core,'b1ebbd021eef483d04395cd51178ac2e875f31aeabb6325fbcc9bed852f21692')
     abi='x86_64'
+    cores={abi:core}
 apk=out/(f'Huanliu-{version}-'+abi+'.apk')
 A=bt/('aapt2'+exe)
 with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -64,7 +67,8 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
         for g in ('geoip.metadb','geosite.dat'):z.write(vendor/g,'assets/'+g)
         for f in [Path('LICENSE'),*Path('licenses').glob('*.txt')]:
             if f.is_file():z.write(f,'assets/licenses/'+f.name)
-        z.writestr('lib/'+abi+'/libmihomo.so',gzip.decompress(core.read_bytes()))
+        for arch,core in cores.items():
+            z.writestr('lib/'+arch+'/libmihomo.so',gzip.decompress(core.read_bytes()))
     run(bt/('zipalign'+exe),'-f','-P','16','4',b/'base.apk',b/'aligned.apk')
     signer=['java','--enable-native-access=ALL-UNNAMED','-jar',bt/'lib/apksigner.jar']
     run(*signer,'sign','--ks',ks,'--ks-pass','env:HUANLIU_LOCAL_PASS','--v4-signing-enabled','false','--out',apk,b/'aligned.apk',env=env)
