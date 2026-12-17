@@ -124,7 +124,9 @@ abstract class Face extends Activity {
     void hero(boolean active,boolean plus,boolean wait,String caption,Runnable action){
         View v=new Dial(this,active,plus,wait);v.setContentDescription(caption);
         v.setFocusable(true);v.setOnClickListener(t->{v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);action.run();});
-        stack.addView(v,new LinearLayout.LayoutParams(px(91),px(86)));
+        // Keep the selected route above the lower arc when the system font is enlarged.
+        float dial=86f-Math.max(0,fontScale-1)*47f;
+        stack.addView(v,new LinearLayout.LayoutParams(px(91),px(dial)));
     }
     static final class Dial extends View{
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);

@@ -38,7 +38,11 @@ def fetch(name):
     tmp = path.with_suffix(path.suffix + ".partial")
     for attempt in range(4):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Huanliu-build/1.2"})
+            endpoint = url
+            if attempt%2 and url.startswith(YAML):
+                # Retry Maven rate limits without changing the pinned SHA-256.
+                endpoint=url.replace("repo.maven.apache.org","maven-central.storage-download.googleapis.com")
+            req = urllib.request.Request(endpoint, headers={"User-Agent": "Huanliu-build/1.2"})
             with urllib.request.urlopen(req, timeout=90) as response, tmp.open("wb") as output:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("HTTPS required")

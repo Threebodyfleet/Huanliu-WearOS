@@ -485,8 +485,8 @@ public final class Home extends Face {
         if(ms>0){
             text(best,12,ICE,144,22,true).setMaxLines(3);gap(6);
             if(!app.rules()&&app.index()!=app.profile.names.indexOf(best))
-                primary("使用最快节点",()->task("切换节点",()->app.choose(Profile.GROUP,best)));
-            else note(app.rules()?"按配置分流，保持原策略":"当前节点已是本次最快");
+                primary(ranked.size()>1?"使用最快节点":"使用此节点",()->task("切换节点",()->app.choose(Profile.GROUP,best)));
+            else note(app.rules()?"按配置分流，保持原策略":ranked.size()>1?"当前节点已是本次最快":"正在使用此节点");
         }else note("请检查网络或换测试站");
         compact("重新测",()->measure(names),"测其他",this::currentScreen);
         note((site==0?"example.com":"www.baidu.com")+" · HTTPS");
