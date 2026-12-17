@@ -59,10 +59,23 @@ jobs:
           if [ ! -w /dev/kvm ]; then
             sudo setfacl -m "u:$USER:rw" /dev/kvm
           fi
-          echo no | avdmanager create avd --name WearTest --package "system-images;android-36;android-wear-signed;x86_64"
-          printf '\nhw.lcd.width=438\nhw.lcd.height=438\nhw.lcd.density=340\nhw.lcd.circular=true\nhw.ramSize=2048\n' >> "$HOME/.android/avd/WearTest.avd/config.ini"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/wear-avd"
+          mkdir -p "$ANDROID_AVD_HOME/WearTest.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/WearTest.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/WearTest.ini"
+          cp tests/wear.ini "$ANDROID_AVD_HOME/WearTest.avd/config.ini"
+          emulator -list-avds | grep -Fx WearTest
           adb start-server
           emulator -avd WearTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -skin 438x438 > "$RUNNER_TEMP/emu.log" 2>&1 &
           trap 'adb -s emulator-5554 emu kill || true' EXIT
-          timeout 360 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 4; done'
+          for attempt in {1..90}; do
+            if ! kill -0 "$!" 2>/dev/null; then
+              grep -Ei 'error|panic|fatal' "$RUNNER_TEMP/emu.log" | tail -10 || true
+              exit 1
+            fi
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 4
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm size
+          sleep 10
           python3 -u tests/watch.py
